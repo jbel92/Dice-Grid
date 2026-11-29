@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dice Grid</title>
+<style>
+:root { color-scheme:light; font:17px system-ui,sans-serif; color:#162d3c; background:#f7f2e9; }
+* { box-sizing:border-box; }
+body { margin:0 auto; padding:24px 16px; max-width:860px; }
+header,.board h2 { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+h1,h2,p { margin:0; }
+h1 { font: bold clamp(2rem,7vw,3.5rem) Georgia,serif; }
+p { line-height:1.55; }
+.boards,.dice { display:grid; gap:12px; }
+.boards { grid-template-columns: 1fr; margin: 16px 0; }
+.board,.controls,.claims { background:#fffdf7; border:1px solid #d8d0c0; border-radius:16px; padding:clamp(8px,2vw,18px); }
+.board h2 { font-size:clamp(.9rem,3vw,1.35rem); margin-bottom:10px; }
+.grid {
+  display: grid;
+grid-template-columns: repeat(20, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.row-score {
+  display: grid;
+  place-items: center;
+  min-height: 58px;
+  padding: 0;
+  border: 1px solid #d6a83e;
+  border-radius: 8px;
+  background: #ffe5a3;
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+.row-score.is-claimed {
+  background: #e4ded3;
+  border-color: #b9afa0;
+}
+
+.roll-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.dice {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  width: min(100%, 264px);
+}
+
+.dice button {
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  font-size: 1.35rem;
+}
+
+.roll-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#status {
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+.cell { display:grid; place-content:center; text-align:center; min-height:58px; border:2px solid currentColor; border-radius:8px; font-size:1.4rem; font-weight:800; }
+.red { color:#9f2841; background:#fce9ec; }
+.blue { color:#234b99; background:#eaf1ff; }
+.green { color:#17654d; background:#e6f7ec; }
+.orange { color:#9a4112; background:#ffeddc; }
+.purple { color:#69388e; background:#f4e8fb; }
+.marked { background:#164959; color:white; border-color:#164959; }
+.cell.in-path {
+  outline: 3px solid #bc7100;
+  outline-offset: -4px;
+}
+button { font:inherit; font-weight:650; cursor:pointer; border:2px solid #164959; border-radius:9px; padding:8px; background:white; color:#164959; }
+button.red,button.blue,button.green,button.orange,button.purple { border-color:currentColor; }
+button[aria-pressed="true"] { box-shadow:inset 0 0 0 2px currentColor; background:#fff0ad; }
+button:disabled { opacity:.55; cursor:default; }
+#roll { color:white; background:#164959; }
+#status,.claims { margin-top:12px; }
+#claims { margin:8px 0 0; padding-left:22px; display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:4px 12px; font-size:.85rem; }
+@media (max-width: 720px) {
+  .boards { grid-template-columns: 1fr; }
+}
+.score-sheet {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #d8d0c0;
+  border-radius: 16px;
+  background: #fffdf7;
+}
+
+.score-scroll {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.score-sheet table {
+  width: 100%;
+  border-spacing: 0;
+}
+
+.score-sheet th,
+.score-sheet td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #d8d0c0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.score-sheet th:first-child {
+  position: sticky;
+  left: 0;
+  background: #fffdf7;
+  text-align: left;
+}
+
+.score-sheet tfoot {
+  font-weight: 800;
+}
+</style>
+</head>
+<body>
+<header><h1>Dice Grid</h1><button id="restart">New match</button></header>
+<label for="mode">Game mode</label>
+<select id="mode">
+  <option value="cpu">You vs. CPU</option>
+  <option value="local">Two players</option>
+</select>
+<label for="turn-mode">Rules</label>
+<select id="turn-mode">
+  <option value="auto">Beginner</option>
+  <option value="manual">Standard</option>
+</select>
+<label>
+  <input type="checkbox" id="roll-bonuses">
+  Roll bonuses
+</label>
+<p id="round"></p>
+<p id="score-summary"></p>
+<div class="boards" id="boards"></div>
+<section class="controls" aria-label="Turn controls">
+<p id="budget"></p>
+<p>Choose dice and roll. Matching colors and numbers mark automatically.</p>
+<div class="roll-controls">
+  <div id="dice" class="dice" role="group" aria-label="Choose dice"></div>
+  <div class="roll-actions">
+    <button type="button" id="roll" disabled>Roll selected</button>
+    <button type="button" id="roll-all" disabled>Roll all</button>
+
+  </div>
+<button type="button" id="end-turn" disabled>End turn</button>
+<button type="button" id="claim-goal" hidden disabled>Claim selected goal</button>
+</div>
+<p id="status" role="status"></p>
+</section>
+<section class="score-sheet" aria-labelledby="score-sheet-title">
+  <h2 id="score-sheet-title">Score sheet</h2>
+  <div class="score-scroll">
+    <table id="score-sheet" aria-labelledby="score-sheet-title"></table>
+  </div>
+</section>
+<script>
+'use strict';
+// Each die has six faces, starting at its own minimum.
+const DICE = [
+  { name: 'Blue', min: 1 },
+  { name: 'Orange', min: 2 },
+  { name: 'Purple', min: 3 },
+  { name: 'Green', min: 4 },
+  { name: 'Red', min: 5 }
+];
+
+const COLORS = DICE.map(die => die.name);
+const DIE_SIDES = 6;
+const BOARD_COLUMNS = DIE_SIDES;
+const ROLLS_PER_TURN = 5;
+
+// Row and column indexes both start at 0.
+const cellIndex = (row, column) => row * BOARD_COLUMNS + column;
+
+// Add the value printed on each square in a scoring goal.
+function makeGoal(id, name, cells) {
+  const points = cells.reduce((total, index) => {
+    const row = Math.floor(index / BOARD_COLUMNS);
+    const column = index % BOARD_COLUMNS;
+    return total + DICE[row].min + column;
+  }, 0);
+
+  return { id, name, cells, points };
+}
+
+// Each list gives one column per color, in order from Blue to Red.
+// Column 0 is the leftmost square in that row.
+const ROUTES = Array.from({ length: BOARD_COLUMNS }, (_, column) => ({
+  id: `column-${column + 1}`,
+  name: `Column ${column + 1}`,
+  columns: DICE.map(() => column),
+  points: 18 + column * 3
+}));
+
+const LINES = [
+  ...DICE.map((die, row) => {
+    const cells = Array.from({ length: BOARD_COLUMNS }, (_, column) =>
+      cellIndex(row, column)
+    );
+
+    return makeGoal(`${die.name.toLowerCase()}-row`, `${die.name} row`, cells);
+  }),
+
+    ...Array.from({ length: 10 }, (_, offset) => {
+    const number = offset + 1;
+    const cells = [];
+
+    DICE.forEach((die, row) => {
+      const column = number - die.min;
+
+      if (column >= 0 && column < BOARD_COLUMNS) {
+        cells.push(cellIndex(row, column));
+      }
+    });
+
+    return makeGoal(`matching-${number}`, `Matching ${number}s`, cells);
+  }),
+
+   ...ROUTES.map(({ id, name, columns, points }) => {
+    const cells = columns.map((column, row) => cellIndex(row, column));
+    return { id, name, cells, points };
+  })
+];
+
+
+const element = id => document.getElementById(id);
+const dice = element('dice');
+const selected = new Set();
+const turnRolls = [];
+const dieFaces = DICE.map(() => null);
+const pendingMarks = new Set();
+let missedGoals;
+
+function isStandardHumanTurn() {
+  return manualEndTurn && (localMultiplayer || active === 0);
+}
+let previewGoal = null;
+let localMultiplayer = false;
+let manualEndTurn = false;
+let bonusesEnabled = false;
+let players, claims, active, rollsLeft, finished, timer, message;
+
+function makeBoard() {
+  return DICE.flatMap((die, color) =>
+    Array.from({ length: BOARD_COLUMNS }, (_, column) => ({
+      color,
+      number: die.min + column,
+      marked: false
+    }))
+  );
+}
+
+function rollDie(player, color) {
+const number = DICE[color].min + Math.floor(Math.random() * DIE_SIDES);
+  if (!localMultiplayer && player === players[1]) {
+    // CPU results are shown in the status message.
+  } else {
+    dieFaces[color] = number;
+  }
+    player.board.forEach((cell, index) => {
+    if (cell.color !== color || cell.number !== number || cell.marked) return;
+
+    if (isStandardHumanTurn()) {
+      pendingMarks.add(index);
+    } else {
+      cell.marked = true;
+    }
+  });
+    return { number, label: `${COLORS[color]} ${number}` };
+}
+function awardRollBonus(player, results) {
+  if (!bonusesEnabled || results.length !== DICE.length) return '';
+
+  const numbers = results.map(result => result.number).sort((a, b) => a - b);
+  if (new Set(numbers).size !== DICE.length) return '';
+
+  const rainbow = numbers.every((number, index) =>
+    number === numbers[0] + index
+  );
+  const points = rainbow
+    ? 2 * numbers.reduce((sum, number) => sum + number, 0)
+    : 30;
+
+  player.bonus += points;
+  player.score += points;
+
+  return ` ${rainbow ? 'Rainbow' : 'Five different'} bonus (+${points}).`;
+}
+
+function scoreTurn() {
+  const player = players[active];
+  const completed = [];
+  let pointsEarned = 0;
+
+  LINES.forEach(({ name, cells, points }, index) => {
+    if (claims[index] === null && cells.every(cell => player.board[cell].marked)) {
+      claims[index] = player.name;
+      pointsEarned += points;
+      completed.push(name);
+    }
+  });
+
+  player.score += pointsEarned;
+
+  return completed.length
+    ? ` Claimed ${completed.join(', ')} (+${pointsEarned}).`
+    : '';
+}
+function canClaimGoal(index) {
+  return index !== null &&
+    claims[index] === null &&
+    !missedGoals[active].has(index) &&
+    LINES[index].cells.every(cell => players[active].board[cell].marked);
+}
+
+function finishIfAllClaimed() {
+  if (claims.some(claim => claim === null)) return false;
+
+  finished = true;
+    const [first, second] = players;
+
+  if (first.score === second.score) {
+    message += ' It’s a tie!';
+  } else {
+    const winner = first.score > second.score ? first : second;
+    message += winner.name === 'You' ? ' You win!' : ` ${winner.name} wins!`;
+  }
+
+  return true;
+}
+
+function chooseCpuDie() {
+  const board = players[1].board;
+  const weights = COLORS.map((_, color) => board.filter(cell => cell.color === color && !cell.marked).length);
+  LINES.forEach(({ cells}, index) => {
+    if (claims[index] !== null) return;
+    const missing = cells.map(cell => board[cell]).filter(cell => !cell.marked);
+    if (missing.length === 1) weights[missing[0].color] += 10;
+  });
+  return weights.indexOf(Math.max(...weights));
+}
+function renderScoreSheet() {
+  const headings = players.map(player =>
+    `<th scope="col">${player.name}</th>`
+  ).join('');
+
+  const rows = LINES.map((goal, index) => {
+    const owner = claims[index];
+    if (owner === 'Expired') {
+      return `<tr>
+        <th scope="row">${goal.name} (${goal.points})</th>
+        <td colspan="${players.length}">Expired</td>
+      </tr>`;
+    }
+
+    const scores = players.map(player => {
+      if (owner === null) return '<td></td>';
+      if (owner === player.name) return `<td>${goal.points}</td>`;
+      return '<td aria-label="Claimed by another player">×</td>';
+    }).join('');
+
+    return `
+      <tr>
+        <th scope="row">${goal.name} (${goal.points})</th>
+        ${scores}
+      </tr>
+    `;
+  }).join('');
+
+  const bonuses = players.map(player =>
+    `<td>${player.bonus ?? 0}</td>`
+  ).join('');
+
+  const totals = players.map(player =>
+    `<td>${player.score}</td>`
+  ).join('');
+
+  element('score-sheet').innerHTML = `
+    <thead>
+      <tr><th scope="col">Goal</th>${headings}</tr>
+    </thead>
+    <tbody>${rows}</tbody>
+    <tfoot>
+      <tr><th scope="row">Bonus</th>${bonuses}</tr>
+      <tr><th scope="row">Total</th>${totals}</tr>
+    </tfoot>
+  `;
+}
+
+function render() {
+  const openGoals = claims.filter(claim => claim === null).length;
+element('round').textContent = finished
+  ? 'Match complete'
+  : `${openGoals} unclaimed ${openGoals === 1 ? 'goal' : 'goals'}`;
+const previewCells = new Set(LINES[previewGoal]?.cells ?? []);
+    const visiblePlayer = players[localMultiplayer ? active : 0];
+
+  element('score-summary').textContent = players
+    .map(player => `${player.name} ${player.score} pts`)
+    .join(' · ');
+
+  element('boards').innerHTML = [visiblePlayer].map(player => ` 
+    <section class="board">
+      <h2><span>${player.name}</span><span>${player.score} pts</span></h2>
+	      <div class="grid">${player.board.map((cell, index) => {
+        const row = Math.floor(index / BOARD_COLUMNS);
+        const column = index % BOARD_COLUMNS;
+        const start = 3 + column * 2 + row;
+        if (!finished && isStandardHumanTurn() && pendingMarks.has(index)) {
+          return `
+            <button type="button" class="cell ${COLORS[cell.color].toLowerCase()} ${previewCells.has(index) ? 'in-path' : ''}"
+                    data-mark="${index}"
+                    aria-label="Mark ${COLORS[cell.color]} ${cell.number}"
+                    style="grid-row: ${row + 2}; grid-column: ${start} / span 2;">
+              ${cell.number}
+            </button>`;
+        }
+        return `
+        <div class="cell ${COLORS[cell.color].toLowerCase()} ${cell.marked ? 'marked' : ''} ${previewCells.has(index) ? 'in-path' : ''}" style="grid-row: ${row + 2}; grid-column: ${start} / span 2;">
+          <span>${cell.number}${cell.marked ? ' ✓' : ''}</span>
+                </div>`;
+            }).join('')}
+      ${DICE.map((die, row) => {
+        const goal = LINES[row];
+        const owner = claims[row];
+        const start = 3 + BOARD_COLUMNS * 2 + row;
+
+        return `
+          <button type="button" data-goal="${row}" aria-pressed="${previewGoal === row}"
+		class="row-score ${owner === null ? '' : 'is-claimed'}"
+                style="grid-row: ${row + 2}; grid-column: ${start} / span 2;"
+                title="${die.name} row · ${owner === null ? 'Open' : `Claimed by ${owner}`}">
+            ${goal.points}${owner === null ? '' : ' ✓'}
+          </button>`;
+      }).join('')}
+      ${LINES.map((goal, index) => {
+        if (!goal.id.startsWith('matching-')) return '';
+        const lastCell = goal.cells[goal.cells.length - 1];
+        if (Math.floor(lastCell / BOARD_COLUMNS) !== DICE.length - 1) return '';
+
+        const owner = claims[index];
+        const column = lastCell % BOARD_COLUMNS;
+        const start = 2 + column * 2 + (DICE.length - 1);
+
+        return `
+          <button type="button" data-goal="${index}" aria-pressed="${previewGoal === index}"
+		class="row-score${owner === null ? '' : ' is-claimed'}"
+                style="grid-row: ${DICE.length + 2}; grid-column: ${start} / span 2;"
+                title="${goal.name} · ${owner === null ? 'Open' : `Claimed by ${owner}`}">
+            ${goal.points}${owner === null ? '' : ' ✓'}
+          </button>`;
+      }).join('')}
+      ${LINES.map((goal, index) => {
+        if (!goal.id.startsWith('matching-')) return '';
+
+        const lastCell = goal.cells[goal.cells.length - 1];
+        const row = Math.floor(lastCell / BOARD_COLUMNS);
+        if (row === DICE.length - 1) return '';
+
+        const owner = claims[index];
+        const start = 2 + row;
+
+        return `
+          <button type="button" data-goal="${index}" aria-pressed="${previewGoal === index}"
+		class="row-score${owner === null ? '' : ' is-claimed'}"
+                style="grid-row: ${row + 3}; grid-column: ${start} / span 2;"
+                title="${goal.name} · ${owner === null ? 'Open' : `Claimed by ${owner}`}">
+            ${goal.points}${owner === null ? '' : ' ✓'}
+          </button>`;
+      }).join('')}
+      ${LINES.map((goal, index) => {
+        if (!goal.id.startsWith('column-')) return '';
+
+        const owner = claims[index];
+        const firstCell = goal.cells[0];
+        const column = firstCell % BOARD_COLUMNS;
+        const start = 2 + column * 2;
+
+        return `
+          <button type="button" data-goal="${index}" aria-pressed="${previewGoal === index}"
+		class="row-score${owner === null ? '' : ' is-claimed'}"
+                style="grid-row: 1; grid-column: ${start} / span 2;"
+                title="${goal.name} · ${owner === null ? 'Open' : `Claimed by ${owner}`}">
+            ${goal.points}${owner === null ? '' : ' ✓'}
+          </button>`;
+      }).join('')}
+      </div>
+    </section>`).join('');
+    const cpuIsPlaying = !localMultiplayer && active === 1;
+  const turnLabel = players[active].name === 'You'
+    ? 'Your turn'
+    : `${players[active].name} turn`;
+
+  element('budget').textContent = finished
+    ? 'Final scores above'
+    : `${turnLabel} · ${rollsLeft} roll${rollsLeft === 1 ? '' : 's'} left`;
+  Array.from(dice.children).forEach((button, color) => {
+    button.textContent = dieFaces[color] ?? '–';
+    button.setAttribute(
+      'aria-label',
+      `${COLORS[color]} die, ${dieFaces[color] ?? 'unrolled'}`
+    );
+    button.setAttribute('aria-pressed', selected.has(color));
+    button.disabled = finished || cpuIsPlaying || (!selected.has(color) && selected.size >= rollsLeft);
+  });
+  element('roll').disabled = finished || cpuIsPlaying || selected.size === 0;
+  element('roll-all').disabled =
+    finished || cpuIsPlaying || rollsLeft !== ROLLS_PER_TURN;
+  element('end-turn').hidden = !manualEndTurn;
+  element('end-turn').disabled =
+    finished || cpuIsPlaying || rollsLeft !== 0;
+  const claimButton = element('claim-goal');
+  claimButton.hidden = !isStandardHumanTurn();
+  claimButton.disabled = finished || !canClaimGoal(previewGoal);
+  element('status').textContent = message;
+  renderScoreSheet();
+}
+
+function cpuTurn() {
+  const results = [];
+
+    const cpu = players[1];
+  const rollAll = bonusesEnabled && rollsLeft === ROLLS_PER_TURN &&
+    DICE.every((_, color) =>
+      cpu.board.some(cell => cell.color === color && !cell.marked)
+    );
+
+  while (rollsLeft > 0) {
+    const color = rollAll ? results.length : chooseCpuDie();
+    results.push(rollDie(cpu, color));
+    rollsLeft--;
+  }
+
+  message += ` CPU rolled ${results.map(result => result.label).join(', ')}.`;
+  if (rollAll) message += awardRollBonus(cpu, results);
+  message += scoreTurn();
+
+  if (!finishIfAllClaimed()) {
+    active = 0;
+    rollsLeft = ROLLS_PER_TURN;
+  }
+
+  render();
+}
+
+function rollColors(colors) {
+  const cpuIsPlaying = !localMultiplayer && active === 1;
+  if (finished || cpuIsPlaying || colors.length === 0 || colors.length > rollsLeft) return;
+
+  if (rollsLeft === ROLLS_PER_TURN) {
+    turnRolls.length = 0;
+    dieFaces.fill(null);
+  }
+
+  const player = players[active];
+  const results = colors.map(color => rollDie(player, color));
+  rollsLeft -= colors.length;
+  selected.clear();
+
+    turnRolls.push(...results.map(result => result.label));
+  message = `${player.name} rolled ${turnRolls.join(', ')}.`;
+  message += awardRollBonus(player, results);
+  if (rollsLeft === 0 && !manualEndTurn) {
+    endHumanTurn();
+    return;
+  }
+
+  render();
+}
+
+element('roll').onclick = () => rollColors([...selected]);
+
+element('roll-all').onclick = () => {
+  if (rollsLeft === ROLLS_PER_TURN) {
+    rollColors(DICE.map((_, color) => color));
+  }
+};
+
+function endHumanTurn() {
+  const cpuIsPlaying = !localMultiplayer && active === 1;
+  if (finished || cpuIsPlaying || rollsLeft !== 0) return;
+pendingMarks.clear();
+
+    if (isStandardHumanTurn()) {
+    const missed = [];
+
+    LINES.forEach((goal, index) => {
+      if (!canClaimGoal(index)) return;
+
+      missedGoals[active].add(index);
+      missed.push(goal.name);
+
+      if (missedGoals.every(goals => goals.has(index))) {
+        claims[index] = 'Expired';
+      }
+    });
+
+    if (missed.length > 0) {
+      message += ` Unclaimed at end of turn: ${missed.join(', ')}.`;
+    }
+  } else {
+    message += scoreTurn();
+  }
+
+  if (!finishIfAllClaimed()) {
+    active = 1 - active;
+    rollsLeft = ROLLS_PER_TURN;
+
+    if (!localMultiplayer) {
+      timer = setTimeout(cpuTurn, 650);
+    }
+  }
+
+  render();
+}
+
+element('end-turn').onclick = endHumanTurn;
+element('claim-goal').onclick = () => {
+  if (finished || !isStandardHumanTurn() || !canClaimGoal(previewGoal)) return;
+
+  const goal = LINES[previewGoal];
+  const player = players[active];
+  claims[previewGoal] = player.name;
+  player.score += goal.points;
+  message += ` Claimed ${goal.name} (+${goal.points}).`;
+
+  render();
+};
+
+COLORS.forEach((name, color) => {
+  const button = document.createElement('button');
+  button.className = name.toLowerCase();
+  button.textContent = name;
+  button.onclick = () => {
+    if (selected.has(color)) selected.delete(color);
+    else if (selected.size < rollsLeft) selected.add(color);
+    render();
+  };
+  dice.append(button);
+});
+
+function startMatch() {
+  clearTimeout(timer);
+  localMultiplayer = element('mode').value === 'local';
+  manualEndTurn = element('turn-mode').value === 'manual';
+  bonusesEnabled = element('roll-bonuses').checked;
+  const names = localMultiplayer ? ['Player 1', 'Player 2'] : ['You', 'CPU'];
+
+  players = names.map(name => ({
+    name,
+    score: 0,
+    bonus: 0,
+    board: makeBoard()
+  }));
+  claims = LINES.map(() => null);
+  missedGoals = players.map(() => new Set());
+  active = 0;
+  rollsLeft = ROLLS_PER_TURN;
+  finished = false;
+  message = `Choose up to ${ROLLS_PER_TURN} dice to start.`;
+  selected.clear();
+  turnRolls.length = 0;
+  dieFaces.fill(null);
+pendingMarks.clear();
+  previewGoal = null;
+  render();
+}
+
+function toggleGoalPreview(event) {
+  const button = event.target.closest('button[data-goal]');
+  if (!button) return;
+
+  const container = event.currentTarget;
+  const buttons = Array.from(container.querySelectorAll('button[data-goal]'));
+  const buttonPosition = buttons.indexOf(button);
+  const index = Number(button.dataset.goal);
+
+  previewGoal = previewGoal === index ? null : index;
+  render();
+
+  container.querySelectorAll('button[data-goal]')[buttonPosition]?.focus();
+}
+
+element('boards').addEventListener('click', toggleGoalPreview);
+element('boards').addEventListener('click', event => {
+  const button = event.target.closest('button[data-mark]');
+  if (!button || finished || !isStandardHumanTurn()) return;
+
+  const index = Number(button.dataset.mark);
+  if (!pendingMarks.delete(index)) return;
+
+  players[active].board[index].marked = true;
+  render();
+});
+element('restart').onclick = startMatch;
+startMatch();
+</script>
+</body>
+</html>
