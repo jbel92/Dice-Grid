@@ -159,7 +159,7 @@ button:disabled { opacity:.55; cursor:default; }
 <div class="boards" id="boards"></div>
 <section class="controls" aria-label="Turn controls">
 <p id="budget"></p>
-<p>Choose dice and roll. Matching colors and numbers mark automatically.</p>
+<p id="rules-hint">Choose dice and roll. Matching squares mark automatically.</p>
 <div class="roll-controls">
   <div id="dice" class="dice" role="group" aria-label="Choose dice"></div>
   <div class="roll-actions">
@@ -425,6 +425,11 @@ function renderScoreSheet() {
 }
 
 function render() {
+  const rulesHint = element('rules-hint');
+  rulesHint.hidden = finished;
+  rulesHint.textContent = manualEndTurn
+    ? 'Roll, tap the matching squares, and claim any completed goals before you end your turn.'
+    : 'Choose dice and roll. Matching squares mark automatically.';
   const openGoals = claims.filter(claim => claim === null).length;
 element('round').textContent = finished
   ? 'Match complete'
