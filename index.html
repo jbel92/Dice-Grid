@@ -146,6 +146,14 @@ button:disabled { opacity:.55; cursor:default; }
 </label>
 <p id="round"></p>
 <p id="score-summary"></p>
+<section class="controls" aria-label="Online lobby">
+  <h2>Online lobby</h2>
+  <button type="button" id="create-room">Create room</button>
+  <label for="room-code">Room code</label>
+  <input id="room-code" maxlength="6" autocomplete="off" size="8">
+  <button type="button" id="join-room">Join room</button>
+  <p id="room-status" role="status"></p>
+</section>
 <div class="boards" id="boards"></div>
 <section class="controls" aria-label="Turn controls">
 <p id="budget"></p>
@@ -709,6 +717,70 @@ element('boards').addEventListener('click', event => {
 });
 element('restart').onclick = startMatch;
 startMatch();
+</script>
+<script type="module">
+  import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+  const supabase = createClient('YOUR_PROJECT_URL', 'YOUR_PUBLISHABLE_KEY');
+  const createButton = document.getElementById('create-room');
+  const joinButton = document.getElementById('join-room');
+  const codeInput = document.getElementById('room-code');
+  const status = document.getElementById('room-status');
+  let pollTimer;
+
+  function showRoom(room) {
+    status.textContent = `Room ${room.code} · ${room.seats} of 2 seats filled`;
+  }
+
+  async function openRoom(action) {
+    const code = codeInput.value.trim().toUpperCase();
+    if (action === 'join' && !/^[0-9A-F]{6}$/.test(code)) {
+      status.textContent = 'Enter the six-character room code.';
+      return;
+    }
+
+    createButton.disabled = joinButton.disabled = true;
+    clearInterval(pollTimer);
+
+    try {
+      const { data: { session }, error: sessionError } =
+        await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+
+      if (!session) {
+        const { error } = await supabase.auth.signInAnonymously();
+        if (error) throw error;
+      }
+
+      const { data: room, error } = await supabase.rpc('dice_lobby', {
+        p_action: action,
+        p_code: action === 'join' ? code : null
+      });
+      if (error) throw error;
+
+      showRoom(room);
+
+      if (room.seats < 2) {
+        pollTimer = setInterval(async () => {
+          const { data, error } = await supabase.rpc('dice_lobby', {
+            p_action: 'status',
+            p_code: room.code
+          });
+
+          if (error || !data) return;
+          showRoom(data);
+          if (data.seats === 2) clearInterval(pollTimer);
+        }, 2000);
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      createButton.disabled = joinButton.disabled = false;
+    }
+  }
+
+  createButton.onclick = () => openRoom('create');
+  joinButton.onclick = () => openRoom('join');
 </script>
 </body>
 </html>
