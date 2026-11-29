@@ -262,6 +262,18 @@ function isStandardHumanTurn() {
 let previewGoal = null;
 let localMultiplayer = false;
 let manualEndTurn = false;
+let onlineSeat = null;
+let onlineSaving = false;
+
+function canPlayHere() {
+  return onlineSeat === null || (onlineSeat === active && !onlineSaving);
+}
+
+function playAction(action) {
+  if (!canPlayHere()) return;
+  if (onlineSeat === null) action();
+  else void window.saveDiceAction(action);
+}
 let bonusesEnabled = false;
 let players, claims, active, rollsLeft, finished, timer, message;
 
@@ -418,7 +430,7 @@ element('round').textContent = finished
   ? 'Match complete'
   : `${openGoals} unclaimed ${openGoals === 1 ? 'goal' : 'goals'}`;
 const previewCells = new Set(LINES[previewGoal]?.cells ?? []);
-    const visiblePlayer = players[localMultiplayer ? active : 0];
+    const visiblePlayer = players[onlineSeat ?? (localMultiplayer ? active : 0)];
 
   element('score-summary').textContent = players
     .map(player => `${player.name} ${player.score} pts`)
@@ -431,7 +443,7 @@ const previewCells = new Set(LINES[previewGoal]?.cells ?? []);
         const row = Math.floor(index / BOARD_COLUMNS);
         const column = index % BOARD_COLUMNS;
         const start = 3 + column * 2 + row;
-        if (!finished && isStandardHumanTurn() && pendingMarks.has(index)) {
+        if (!finished && canPlayHere() && isStandardHumanTurn() && pendingMarks.has(index)) {
           return `
             <button type="button" class="cell ${COLORS[cell.color].toLowerCase()} ${previewCells.has(index) ? 'in-path' : ''}"
                     data-mark="${index}"
@@ -511,14 +523,16 @@ const previewCells = new Set(LINES[previewGoal]?.cells ?? []);
       }).join('')}
       </div>
     </section>`).join('');
-    const cpuIsPlaying = !localMultiplayer && active === 1;
+  const blocked = !canPlayHere() || (!localMultiplayer && active === 1);
   const turnLabel = players[active].name === 'You'
     ? 'Your turn'
     : `${players[active].name} turn`;
 
   element('budget').textContent = finished
     ? 'Final scores above'
-    : `${turnLabel} · ${rollsLeft} roll${rollsLeft === 1 ? '' : 's'} left`;
+    : onlineSaving ? 'Saving your move…'
+    : onlineSeat !== null && active !== onlineSeat ? `Waiting for Player ${active + 1}`
+    : `${onlineSeat === null ? turnLabel : 'Your turn'} · ${rollsLeft} roll${rollsLeft === 1 ? '' : 's'} left`;
   Array.from(dice.children).forEach((button, color) => {
     button.textContent = dieFaces[color] ?? '–';
     button.setAttribute(
@@ -526,17 +540,17 @@ const previewCells = new Set(LINES[previewGoal]?.cells ?? []);
       `${COLORS[color]} die, ${dieFaces[color] ?? 'unrolled'}`
     );
     button.setAttribute('aria-pressed', selected.has(color));
-    button.disabled = finished || cpuIsPlaying || (!selected.has(color) && selected.size >= rollsLeft);
+    button.disabled = finished || blocked || (!selected.has(color) && selected.size >= rollsLeft);
   });
-  element('roll').disabled = finished || cpuIsPlaying || selected.size === 0;
+  element('roll').disabled = finished || blocked || selected.size === 0;
   element('roll-all').disabled =
-    finished || cpuIsPlaying || rollsLeft !== ROLLS_PER_TURN;
+    finished || blocked || rollsLeft !== ROLLS_PER_TURN;
   element('end-turn').hidden = !manualEndTurn;
   element('end-turn').disabled =
-    finished || cpuIsPlaying || rollsLeft !== 0;
+    finished || blocked || rollsLeft !== 0;
   const claimButton = element('claim-goal');
   claimButton.hidden = !isStandardHumanTurn();
-  claimButton.disabled = finished || !canClaimGoal(previewGoal);
+  claimButton.disabled = finished || blocked || !canClaimGoal(previewGoal);
   element('status').textContent = message;
   renderScoreSheet();
 }
@@ -593,11 +607,11 @@ function rollColors(colors) {
   render();
 }
 
-element('roll').onclick = () => rollColors([...selected]);
+element('roll').onclick = () => playAction(() => rollColors([...selected]));
 
 element('roll-all').onclick = () => {
   if (rollsLeft === ROLLS_PER_TURN) {
-    rollColors(DICE.map((_, color) => color));
+    playAction(() => rollColors(DICE.map((_, color) => color)));
   }
 };
 
@@ -639,8 +653,8 @@ pendingMarks.clear();
   render();
 }
 
-element('end-turn').onclick = endHumanTurn;
-element('claim-goal').onclick = () => {
+element('end-turn').onclick = () => playAction(endHumanTurn);
+element('claim-goal').onclick = () => playAction(() => {
   if (finished || !isStandardHumanTurn() || !canClaimGoal(previewGoal)) return;
 
   const goal = LINES[previewGoal];
@@ -650,7 +664,7 @@ element('claim-goal').onclick = () => {
   message += ` Claimed ${goal.name} (+${goal.points}).`;
 
   render();
-};
+});
 
 COLORS.forEach((name, color) => {
   const button = document.createElement('button');
@@ -711,12 +725,68 @@ element('boards').addEventListener('click', event => {
   const button = event.target.closest('button[data-mark]');
   if (!button || finished || !isStandardHumanTurn()) return;
 
-  const index = Number(button.dataset.mark);
-  if (!pendingMarks.delete(index)) return;
+  playAction(() => {
+    const index = Number(button.dataset.mark);
+    if (!pendingMarks.delete(index)) return;
 
-  players[active].board[index].marked = true;
-  render();
+    players[active].board[index].marked = true;
+    render();
+  });
 });
+window.diceGame = {
+  enter(seat, setup) {
+    element('mode').value = 'local';
+    element('turn-mode').value = setup.standard ? 'manual' : 'auto';
+    element('roll-bonuses').checked = setup.bonuses;
+    onlineSeat = seat - 1;
+    startMatch();
+    for (const id of ['restart', 'mode', 'turn-mode', 'roll-bonuses']) {
+      element(id).disabled = true;
+    }
+  },
+  setSaving(saving) {
+    onlineSaving = saving;
+    render();
+  },
+  snapshot() {
+    return JSON.parse(JSON.stringify({
+      players, claims, active, rollsLeft, finished, message,
+      turnRolls, dieFaces, pendingMarks: [...pendingMarks],
+      missedGoals: missedGoals.map(goals => [...goals])
+    }));
+  },
+  apply(state) {
+    players = ['Player 1', 'Player 2'].map((name, seat) => ({
+      name,
+      score: Number(state.players?.[seat]?.score) || 0,
+      bonus: Number(state.players?.[seat]?.bonus) || 0,
+      board: makeBoard().map((cell, index) => ({
+        ...cell,
+        marked: state.players?.[seat]?.board?.[index]?.marked === true
+      }))
+    }));
+    claims = LINES.map((_, index) => {
+      const owner = state.claims?.[index];
+      return ['Player 1', 'Player 2', 'Expired'].includes(owner) ? owner : null;
+    });
+    active = Number(state.active);
+    rollsLeft = Math.max(0, Math.min(ROLLS_PER_TURN, Number(state.rollsLeft) || 0));
+    finished = state.finished === true;
+    message = String(state.message ?? '');
+    turnRolls.splice(0, turnRolls.length, ...(Array.isArray(state.turnRolls) ? state.turnRolls : []));
+    dieFaces.splice(0, dieFaces.length, ...DICE.map((_, index) => Number(state.dieFaces?.[index]) || null));
+    pendingMarks.clear();
+    if (Array.isArray(state.pendingMarks)) {
+      state.pendingMarks.forEach(index => pendingMarks.add(index));
+    }
+    missedGoals = players.map((_, index) => new Set(
+      Array.isArray(state.missedGoals?.[index]) ? state.missedGoals[index] : []
+    ));
+    selected.clear();
+    render();
+  }
+};
+
 element('restart').onclick = startMatch;
 startMatch();
 </script>
@@ -739,6 +809,66 @@ startMatch();
   let matchRoomCode = null;
   let matchTimer;
   let startInProgress = false;
+  let sharedMatch = null;
+
+  async function pollGame(match) {
+    if (match.saving || match.reading) return;
+    match.reading = true;
+    try {
+      const { data, error } = await supabase.rpc('dice_match_state', { p_code: match.code });
+      if (error) throw error;
+      if (!match.saving && data.revision > match.revision) {
+        match.revision = data.revision;
+        if (data.state) window.diceGame.apply(data.state);
+        if (data.revision === 0 || !match.ready) {
+          match.ready = true;
+          window.diceGame.setSaving(false);
+        }
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      match.reading = false;
+    }
+  }
+
+  window.saveDiceAction = async action => {
+    const match = sharedMatch;
+    if (!match || match.saving || match.revision < 0) return;
+    match.saving = true;
+    const previous = window.diceGame.snapshot();
+
+    try {
+      action();
+      window.diceGame.setSaving(true);
+      const { data, error } = await supabase.rpc('dice_match_state', {
+        p_code: match.code,
+        p_revision: match.revision,
+        p_state: window.diceGame.snapshot()
+      });
+      if (error) throw error;
+      match.revision = data.revision;
+      window.diceGame.apply(data.state);
+      status.textContent = `Room ${match.code} · 2 of 2 seats filled`;
+    } catch (error) {
+      window.diceGame.apply(previous);
+      status.textContent = error.message;
+    } finally {
+      match.saving = false;
+      window.diceGame.setSaving(false);
+    }
+    void pollGame(match);
+  };
+
+  async function connectGame(code, seat, setup) {
+    if (sharedMatch) return;
+    sharedMatch = { code, revision: -1, saving: false, reading: false };
+    window.diceGame.enter(seat, setup);
+    window.diceGame.setSaving(true);
+    createButton.disabled = joinButton.disabled = true;
+    await pollGame(sharedMatch);
+    setInterval(() => void pollGame(sharedMatch), 1200);
+  }
 
   async function readMatchSetup(code, start = false) {
     const { data, error } = await supabase.rpc('dice_match_setup', {
@@ -772,6 +902,7 @@ startMatch();
       `You are Player ${seat} · ${setup.standard ? 'Standard' : 'Beginner'}` +
       ` · Roll bonuses ${setup.bonuses ? 'on' : 'off'}` +
       ` · Player ${setup.activeSeat} goes first`;
+    void connectGame(code, seat, setup);
   }
 
   startOnline.onclick = async () => {
@@ -844,7 +975,7 @@ startMatch();
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      createButton.disabled = joinButton.disabled = false;
+      createButton.disabled = joinButton.disabled = Boolean(sharedMatch);
     }
   }
 
