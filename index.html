@@ -153,6 +153,8 @@ button:disabled { opacity:.55; cursor:default; }
   <input id="room-code" maxlength="6" autocomplete="off" size="8">
   <button type="button" id="join-room">Join room</button>
   <p id="room-status" role="status"></p>
+<button type="button" id="start-online" hidden disabled>Start online match</button>
+<p id="online-match-status" role="status"></p>
 </section>
 <div class="boards" id="boards"></div>
 <section class="controls" aria-label="Turn controls">
@@ -732,9 +734,67 @@ startMatch();
   const codeInput = document.getElementById('room-code');
   const status = document.getElementById('room-status');
   let pollTimer;
+  const startOnline = document.getElementById('start-online');
+  const matchStatus = document.getElementById('online-match-status');
+  let matchRoomCode = null;
+  let matchTimer;
+  let startInProgress = false;
+
+  async function readMatchSetup(code, start = false) {
+    const { data, error } = await supabase.rpc('dice_match_setup', {
+      p_code: code,
+      p_start: start,
+      p_standard: start && document.getElementById('turn-mode').value === 'manual',
+      p_bonuses: start && document.getElementById('roll-bonuses').checked
+    });
+
+    // Ignore a late response if the browser has moved to another room.
+    if (code !== matchRoomCode) return;
+
+    if (error) {
+      matchStatus.textContent = error.message;
+      return;
+    }
+
+    const { seat, setup } = data;
+    startOnline.hidden = seat !== 1 || Boolean(setup);
+    startOnline.disabled = startInProgress || Boolean(setup);
+
+    if (!setup) {
+      matchStatus.textContent = seat === 1
+        ? 'You are Player 1. Choose your rules, then start the online match.'
+        : 'You are Player 2. Waiting for Player 1 to start.';
+      return;
+    }
+
+    clearInterval(matchTimer);
+    matchStatus.textContent =
+      `You are Player ${seat} · ${setup.standard ? 'Standard' : 'Beginner'}` +
+      ` · Roll bonuses ${setup.bonuses ? 'on' : 'off'}` +
+      ` · Player ${setup.activeSeat} goes first`;
+  }
+
+  startOnline.onclick = async () => {
+    if (!matchRoomCode || startInProgress) return;
+
+    startInProgress = true;
+    startOnline.disabled = true;
+    try {
+      await readMatchSetup(matchRoomCode, true);
+    } finally {
+      startInProgress = false;
+      startOnline.disabled = false;
+    }
+  };
 
   function showRoom(room) {
     status.textContent = `Room ${room.code} · ${room.seats} of 2 seats filled`;
+    if (room.seats === 2 && matchRoomCode !== room.code) {
+      clearInterval(matchTimer);
+      matchRoomCode = room.code;
+      void readMatchSetup(room.code);
+      matchTimer = setInterval(() => void readMatchSetup(room.code), 2000);
+    }
   }
 
   async function openRoom(action) {
@@ -746,7 +806,11 @@ startMatch();
 
     createButton.disabled = joinButton.disabled = true;
     clearInterval(pollTimer);
-
+    clearInterval(matchTimer);
+    matchRoomCode = null;
+    startOnline.hidden = true;
+    startOnline.disabled = true;
+    matchStatus.textContent = '';
     try {
       const { data: { session }, error: sessionError } =
         await supabase.auth.getSession();
