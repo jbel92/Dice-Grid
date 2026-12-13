@@ -148,6 +148,12 @@ button:disabled { opacity:.55; cursor:default; }
 <p id="score-summary"></p>
 <section class="controls" aria-label="Online lobby">
   <h2>Online lobby</h2>
+  <label for="room-capacity">Online players</label>
+  <select id="room-capacity">
+    <option value="2">2 players</option>
+    <option value="3">3 players</option>
+    <option value="4">4 players</option>
+  </select>
   <button type="button" id="create-room">Create room</button>
   <label for="room-code">Room code</label>
   <input id="room-code" maxlength="6" autocomplete="off" size="8">
@@ -263,6 +269,7 @@ let previewGoal = null;
 let localMultiplayer = false;
 let manualEndTurn = false;
 let onlineSeat = null;
+let onlinePlayerCount = 2;
 let onlineSaving = false;
 
 function canPlayHere() {
@@ -354,12 +361,14 @@ function finishIfAllClaimed() {
   if (claims.some(claim => claim === null)) return false;
 
   finished = true;
-    const [first, second] = players;
-
-  if (first.score === second.score) {
+  const best = Math.max(...players.map(player => player.score));
+  const winners = players.filter(player => player.score === best);
+  if (winners.length === players.length && players.length === 2) {
     message += ' It’s a tie!';
+  } else if (winners.length > 1) {
+    message += ` Tie: ${winners.map(player => player.name).join(', ')}.`;
   } else {
-    const winner = first.score > second.score ? first : second;
+    const winner = winners[0];
     message += winner.name === 'You' ? ' You win!' : ` ${winner.name} wins!`;
   }
 
@@ -647,7 +656,7 @@ pendingMarks.clear();
   }
 
   if (!finishIfAllClaimed()) {
-    active = 1 - active;
+    active = (active + 1) % players.length;
     rollsLeft = ROLLS_PER_TURN;
 
     if (!localMultiplayer) {
@@ -688,7 +697,9 @@ function startMatch() {
   localMultiplayer = element('mode').value === 'local';
   manualEndTurn = element('turn-mode').value === 'manual';
   bonusesEnabled = element('roll-bonuses').checked;
-  const names = localMultiplayer ? ['Player 1', 'Player 2'] : ['You', 'CPU'];
+  const names = localMultiplayer
+    ? Array.from({ length: onlinePlayerCount }, (_, index) => `Player ${index + 1}`)
+    : ['You', 'CPU'];
 
   players = names.map(name => ({
     name,
@@ -744,6 +755,7 @@ window.diceGame = {
     element('turn-mode').value = setup.standard ? 'manual' : 'auto';
     element('roll-bonuses').checked = setup.bonuses;
     onlineSeat = seat - 1;
+    onlinePlayerCount = setup.capacity;
     startMatch();
     for (const id of ['restart', 'mode', 'turn-mode', 'roll-bonuses']) {
       element(id).disabled = true;
@@ -761,8 +773,8 @@ window.diceGame = {
     }));
   },
   apply(state) {
-    players = ['Player 1', 'Player 2'].map((name, seat) => ({
-      name,
+    players = Array.from({ length: onlinePlayerCount }, (_, seat) => ({
+      name: `Player ${seat + 1}`,
       score: Number(state.players?.[seat]?.score) || 0,
       bonus: Number(state.players?.[seat]?.bonus) || 0,
       board: makeBoard().map((cell, index) => ({
@@ -772,7 +784,7 @@ window.diceGame = {
     }));
     claims = LINES.map((_, index) => {
       const owner = state.claims?.[index];
-      return ['Player 1', 'Player 2', 'Expired'].includes(owner) ? owner : null;
+      return (owner === 'Expired' || players.some(player => player.name === owner)) ? owner : null;
     });
     active = Number(state.active);
     rollsLeft = Math.max(0, Math.min(ROLLS_PER_TURN, Number(state.rollsLeft) || 0));
@@ -808,6 +820,7 @@ startMatch();
   const joinButton = document.getElementById('join-room');
   const codeInput = document.getElementById('room-code');
   const status = document.getElementById('room-status');
+  const capacityInput = document.getElementById('room-capacity');
   let pollTimer;
   const startOnline = document.getElementById('start-online');
   const matchStatus = document.getElementById('online-match-status');
@@ -854,7 +867,7 @@ startMatch();
       if (error) throw error;
       match.revision = data.revision;
       window.diceGame.apply(data.state);
-      status.textContent = `Room ${match.code} · 2 of 2 seats filled`;
+      status.textContent = `Room ${match.code} · ${match.capacity} of ${match.capacity} seats filled`;
     } catch (error) {
       window.diceGame.apply(previous);
       status.textContent = error.message;
@@ -867,7 +880,7 @@ startMatch();
 
   async function connectGame(code, seat, setup) {
     if (sharedMatch) return;
-    sharedMatch = { code, revision: -1, saving: false, reading: false };
+    sharedMatch = { code, capacity: setup.capacity, revision: -1, saving: false, reading: false };
     window.diceGame.enter(seat, setup);
     window.diceGame.setSaving(true);
     createButton.disabled = joinButton.disabled = true;
@@ -891,14 +904,14 @@ startMatch();
       return;
     }
 
-    const { seat, setup } = data;
+    const { seat, setup, capacity } = data;
     startOnline.hidden = seat !== 1 || Boolean(setup);
     startOnline.disabled = startInProgress || Boolean(setup);
 
     if (!setup) {
       matchStatus.textContent = seat === 1
         ? 'You are Player 1. Choose your rules, then start the online match.'
-        : 'You are Player 2. Waiting for Player 1 to start.';
+        : `You are Player ${seat}. Waiting for Player 1 to start.`;
       return;
     }
 
@@ -907,7 +920,7 @@ startMatch();
       `You are Player ${seat} · ${setup.standard ? 'Standard' : 'Beginner'}` +
       ` · Roll bonuses ${setup.bonuses ? 'on' : 'off'}` +
       ` · Player ${setup.activeSeat} goes first`;
-    void connectGame(code, seat, setup);
+    void connectGame(code, seat, { ...setup, capacity });
   }
 
   startOnline.onclick = async () => {
@@ -924,8 +937,8 @@ startMatch();
   };
 
   function showRoom(room) {
-    status.textContent = `Room ${room.code} · ${room.seats} of 2 seats filled`;
-    if (room.seats === 2 && matchRoomCode !== room.code) {
+    status.textContent = `Room ${room.code} · ${room.seats} of ${room.capacity} seats filled`;
+    if (room.seats === room.capacity && matchRoomCode !== room.code) {
       clearInterval(matchTimer);
       matchRoomCode = room.code;
       void readMatchSetup(room.code);
@@ -957,24 +970,25 @@ startMatch();
         if (error) throw error;
       }
 
-      const { data: room, error } = await supabase.rpc('dice_lobby', {
+      const { data: room, error } = await supabase.rpc('dice_lobby_seats', {
         p_action: action,
-        p_code: action === 'join' ? code : null
+        p_code: action === 'join' ? code : null,
+        p_capacity: Number(capacityInput.value)
       });
       if (error) throw error;
 
       showRoom(room);
 
-      if (room.seats < 2) {
+      if (room.seats < room.capacity) {
         pollTimer = setInterval(async () => {
-          const { data, error } = await supabase.rpc('dice_lobby', {
+          const { data, error } = await supabase.rpc('dice_lobby_seats', {
             p_action: 'status',
             p_code: room.code
           });
 
           if (error || !data) return;
           showRoom(data);
-          if (data.seats === 2) clearInterval(pollTimer);
+          if (data.seats === data.capacity) clearInterval(pollTimer);
         }, 2000);
       }
     } catch (error) {
