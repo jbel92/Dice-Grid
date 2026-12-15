@@ -126,6 +126,16 @@ button:disabled { opacity:.55; cursor:default; }
 .score-sheet tfoot {
   font-weight: 800;
 }
+
+.host-guide {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid #d8d0c0;
+  border-radius: 8px;
+}
+.host-guide summary { cursor: pointer; font-weight: 700; }
+.host-guide ol { margin: 8px 0 2px; padding-left: 24px; }
+.host-guide li + li { margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -148,6 +158,17 @@ button:disabled { opacity:.55; cursor:default; }
 <p id="score-summary"></p>
 <section class="controls" aria-label="Online lobby">
   <h2>Online lobby</h2>
+  <details class="host-guide">
+    <summary>Player 1: How to host an online match</summary>
+    <ol>
+      <li>Set <strong>Game mode</strong> to <strong>Two players</strong>. Choose your <strong>Rules</strong> and whether to turn on <strong>Roll bonuses</strong>.</li>
+      <li>Under <strong>Online players</strong>, choose <strong>2, 3, or 4 players</strong>, including yourself.</li>
+      <li>Click <strong>New match</strong> at the top of the page.</li>
+      <li>Click <strong>Create room</strong> to generate a room code.</li>
+      <li>Send the same code to everyone. They enter it in <strong>Room code</strong> and click <strong>Join room</strong>.</li>
+      <li>When all seats are filled, click <strong>Start online match</strong>. Player 1 goes first.</li>
+    </ol>
+  </details>
   <label for="room-capacity">Online players</label>
   <select id="room-capacity">
     <option value="2">2 players</option>
