@@ -244,6 +244,9 @@ const ROUTES = Array.from({ length: BOARD_COLUMNS }, (_, column) => ({
   points: 18 + column * 3
 }));
 
+// These two board goals are worth 25 regardless of their cell values.
+const GOAL_POINT_OVERRIDES = { 'column-3': 25, 'matching-8': 25 };
+
 const LINES = [
   ...DICE.map((die, row) => {
     const cells = Array.from({ length: BOARD_COLUMNS }, (_, column) =>
@@ -272,7 +275,10 @@ const LINES = [
     const cells = columns.map((column, row) => cellIndex(row, column));
     return { id, name, cells, points };
   })
-];
+].map(goal => ({
+  ...goal,
+  points: GOAL_POINT_OVERRIDES[goal.id] ?? goal.points
+}));
 
 
 const element = id => document.getElementById(id);
