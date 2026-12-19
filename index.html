@@ -136,10 +136,40 @@ button:disabled { opacity:.55; cursor:default; }
 .host-guide summary { cursor: pointer; font-weight: 700; }
 .host-guide ol { margin: 8px 0 2px; padding-left: 24px; }
 .host-guide li + li { margin-top: 4px; }
+
+/* Keep the seasonal artwork behind the game surface. */
+html.christmas-background {
+  background-color: #173e32;
+  background-image:
+    radial-gradient(circle at 16px 19px, #ffffffcf 1px, transparent 2.5px),
+    radial-gradient(circle at 47px 61px, #eac477c7 1.5px, transparent 3px),
+    radial-gradient(circle at 75px 29px, #ffffffa8 1px, transparent 2px),
+    linear-gradient(145deg, #153e31 18%, #275848 56%, #733139 100%);
+  background-size: 83px 89px, 101px 113px, 127px 131px, 100% 100%;
+  min-height: 100%;
+}
+.christmas-background body {
+  background: linear-gradient(180deg, #fffcf3, #f7f2e9);
+  box-shadow: 0 0 28px #10291f66;
+}
+.christmas-background header {
+  border-bottom: 3px solid #8d333c;
+  padding-bottom: 8px;
+}
+.background-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 8px 0;
+}
 </style>
 </head>
 <body>
 <header><h1>Dice Grid</h1><button id="restart">New match</button></header>
+<label class="background-switch" hidden id="background-switch">
+  <input type="checkbox" id="christmas-background"> Christmas background
+</label>
 <label for="mode">Game mode</label>
 <select id="mode">
   <option value="cpu">You vs. CPU</option>
@@ -1021,6 +1051,35 @@ startMatch();
 
   createButton.onclick = () => openRoom('create');
   joinButton.onclick = () => openRoom('join');
+</script>
+<script>
+(() => {
+  const toggle = document.getElementById('christmas-background');
+  const now = new Date();
+  const month = now.getMonth();
+  const key = `dice-grid-background-${now.getFullYear()}-${month + 1}`;
+  let preference = null;
+  try {
+    preference = localStorage.getItem(key);
+  } catch {
+    // The switch still works when browser storage is unavailable.
+  }
+
+  toggle.checked = preference === null ? month === 11 : preference === 'christmas';
+  function renderBackground() {
+    document.documentElement.classList.toggle('christmas-background', toggle.checked);
+  }
+  renderBackground();
+  document.getElementById('background-switch').hidden = false;
+  toggle.addEventListener('change', () => {
+    renderBackground();
+    try {
+      localStorage.setItem(key, toggle.checked ? 'christmas' : 'regular');
+    } catch {
+      // Keep the selection for this page even without browser storage.
+    }
+  });
+})();
 </script>
 </body>
 </html>
