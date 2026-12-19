@@ -137,24 +137,51 @@ button:disabled { opacity:.55; cursor:default; }
 .host-guide ol { margin: 8px 0 2px; padding-left: 24px; }
 .host-guide li + li { margin-top: 4px; }
 
-/* Keep the seasonal artwork behind the game surface. */
+/* Seasonal snowflakes sit behind the game controls and cards. */
 html.christmas-background {
-  background-color: #173e32;
-  background-image:
-    radial-gradient(circle at 16px 19px, #ffffffcf 1px, transparent 2.5px),
-    radial-gradient(circle at 47px 61px, #eac477c7 1.5px, transparent 3px),
-    radial-gradient(circle at 75px 29px, #ffffffa8 1px, transparent 2px),
-    linear-gradient(145deg, #153e31 18%, #275848 56%, #733139 100%);
-  background-size: 83px 89px, 101px 113px, 127px 131px, 100% 100%;
   min-height: 100%;
+  background: #4b2027;
 }
 .christmas-background body {
-  background: linear-gradient(180deg, #fffcf3, #f7f2e9);
-  box-shadow: 0 0 28px #10291f66;
+  min-height: 100vh;
+  isolation: isolate;
+  color: #fff8ee;
+  background: radial-gradient(ellipse at 88% 5%, #a12131, transparent 65%),
+    linear-gradient(140deg, #821d2a, #641e29 62%, #4f1a26);
+  box-shadow: 0 0 28px #300d1a88;
 }
+.christmas-background body::before,
+.christmas-background body::after {
+  content: "❄";
+  position: fixed;
+  z-index: -1;
+  width: clamp(86px, 16vw, 162px);
+  color: #fff8ee;
+  font: 100 clamp(96px, 18vw, 176px) / 1 "Segoe UI Symbol", "DejaVu Sans", sans-serif;
+  text-align: center;
+  pointer-events: none;
+  opacity: .55;
+  text-shadow: 0 3px 6px #300d1a88;
+}
+.christmas-background body::before {
+  top: -35px;
+  left: max(-36px, calc((100vw - 860px) / 2 - 82px));
+}
+.christmas-background body::after {
+  bottom: -30px;
+  right: max(-30px, calc((100vw - 860px) / 2 - 76px));
+  transform: rotate(15deg);
+}
+.christmas-background .board,
+.christmas-background .controls,
+.christmas-background .score-sheet { color: #162d3c; }
 .christmas-background header {
-  border-bottom: 3px solid #8d333c;
+  border-bottom: 1px solid #fff8ee66;
   padding-bottom: 8px;
+}
+@media (max-width: 860px) {
+  .christmas-background body::before,
+  .christmas-background body::after { opacity: .22; }
 }
 .background-switch {
   display: flex;
